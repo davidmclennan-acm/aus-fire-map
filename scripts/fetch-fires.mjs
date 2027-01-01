@@ -14,7 +14,7 @@ const ALERT_META = {
 async function fetchText(url) {
   const res = await fetch(url, {
     headers: {
-      "User-Agent": "AusFireMapAggregator/1.1",
+      "User-Agent": "AusFireMapAggregator/1.2",
       Accept: "application/geo+json, application/json, application/xml, text/xml, */*",
     },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -54,10 +54,35 @@ function toTitleCase(str = "") {
 
 function normalizeAlertLevel(raw = "") {
   const s = String(raw).toLowerCase();
-  if (s.includes("emergency")) return "Emergency Warning";
+  if (s.includes("emergency warning") || s === "emergency") return "Emergency Warning";
   if (s.includes("watch and act") || s.includes("watch & act")) return "Watch and Act";
   if (s.includes("advice")) return "Advice";
   return null;
+}
+
+function normalizeFireType(raw = "") {
+  const s = decodeHtmlEntities(raw).trim();
+  if (/bush\s*fire/i.test(s)) return "Bushfire";
+  if (/grass\s*fire/i.test(s)) return "Grassfire";
+  if (/scrub\s*fire/i.test(s)) return "Scrub fire";
+  if (!s || /^fire$/i.test(s)) return "Fire";
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function normalizeStatus(raw = "") {
+  const s = decodeHtmlEntities(raw).trim();
+  if (!s || /^(minor|moderate|severe|extreme|unknown|actual)$/i.test(s)) {
+    return "Active warning";
+  }
+  if (/^(out of control|not under control|not yet under control|going)$/i.test(s)) {
+    return "Out of control";
+  }
+  if (/^being controlled$/i.test(s)) return "Being controlled";
+  if (/^under control$/i.test(s)) return "Under control";
+  if (/^contained$/i.test(s)) return "Contained";
+  if (/^responding$/i.test(s)) return "Responding";
+  if (/^patrolled$/i.test(s)) return "Patrolled";
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function extractHtmlField(htmlDesc = "", key) {
@@ -282,16 +307,25 @@ async function fetchNswAct() {
     const rawCat = String(p.category || "").trim();
     if (!rawCat || rawCat === "Not Applicable" || rawCat === "Under Control") continue;
 
-    const alertLevel = normalizeAlertLevel(rawCat) || "Advice";
-    const desc = p.description || "";
-    const status = extractHtmlField(desc, "STATUS") || "Active";
+    // Require an explicit Australian Warning System tier
+    const alertLevel = normalizeAlertLevel(rawCat);
+    if (!alertLevel) continue;
 
-    if (/^(safe|complete|closed|out)$/i.test(status)) continue;
-    if (HIDE_CONTROLLED_ADVICE_ALL_STATES && alertLevel === "Advice" && /under control/i.test(status)) {
+    const desc = p.description || "";
+    const rawStatus = extractHtmlField(desc, "STATUS") || "Active warning";
+    if (/^(safe|complete|closed|out)$/i.test(rawStatus)) continue;
+
+    const rawType = extractHtmlField(desc, "TYPE") || "Bushfire";
+    if (/hazard reduction|burn off|planned burn/i.test(rawType) && alertLevel === "Advice") {
       continue;
     }
 
-    const fireType = extractHtmlField(desc, "TYPE") || "Bush Fire";
+    const status = normalizeStatus(rawStatus);
+    if (HIDE_CONTROLLED_ADVICE_ALL_STATES && alertLevel === "Advice" && status === "Under control") {
+      continue;
+    }
+
+    const fireType = normalizeFireType(rawType);
     const sizeText = extractHtmlField(desc, "SIZE") || "Not reported";
     const council = extractHtmlField(desc, "COUNCIL AREA") || "";
     const rawUpdated = extractHtmlField(desc, "UPDATED") || p.pubDate || "";
@@ -303,7 +337,7 @@ async function fetchNswAct() {
 
     const cleanTitle = toTitleCase(
       String(p.title || "Unnamed Incident").replace(
-        /^(Bush Fire|Grass Fire|Structure Fire|Burn off|Hazard Reduction)\s*-\s*/i,
+        /^(Bush Fire|Grass Fire|Scrub Fire|Structure Fire|Burn off|Hazard Reduction)\s*-\s*/i,
         ""
       )
     );
@@ -324,7 +358,7 @@ async function fetchNswAct() {
       areaKind: "fireground",
       updatedIso: parsedDate ? parsedDate.toISOString() : null,
       updatedText,
-      agencyName: isAct ? "ACT ESA Map" : "NSW RFS Map",
+      agencyName: isAct ? "ACT ESA" : "NSW RFS",
       agencyUrl: isAct
         ? "https://esa.act.gov.au/?fullmap=true"
         : "https://www.rfs.nsw.gov.au/fire-information/fires-near-me",
@@ -343,6 +377,16 @@ async function fetchVic() {
   const data = await fetchJson(url);
   if (!Array.isArray(data.features)) throw new Error("VicEmergency invalid GeoJSON");
 
+  // Index operational fire incidents so warnings can inherit real fire control status, size & council
+  const incidentById = new Map();
+  for (const f of data.features) {
+    const p = f.properties || {};
+    if (String(p.feedType || "").toLowerCase() === "incident") {
+      const keys = [p.id, p.incidentNo, p.sourceId, f.id].filter(Boolean).map(String);
+      for (const k of keys) incidentById.set(k, f);
+    }
+  }
+
   const out = [];
   for (let i = 0; i < data.features.length; i++) {
     const f = data.features[i];
@@ -350,39 +394,68 @@ async function fetchVic() {
     const feedType = String(p.feedType || "").toLowerCase();
     const cat1 = String(p.category1 || "");
     const cat2 = String(p.category2 || "");
-    const status = decodeHtmlEntities(p.status || "Active");
+    const rawStatus = decodeHtmlEntities(p.status || "");
 
     if (feedType === "burn-area") continue;
-    const combinedCat = `${cat1} ${cat2}`;
+    const combinedCat = `${cat1} ${cat2} ${p.eventCode || ""}`;
     if (!/fire/i.test(combinedCat)) continue;
     if (/total fire ban|fire danger rating|planned burn|structure fire|non structure/i.test(combinedCat)) {
       continue;
     }
-    if (/false alarm|safe|complete|closed/i.test(status)) continue;
+    if (/^(false alarm|safe|complete|closed)$/i.test(rawStatus)) continue;
 
-    const alertLevel = normalizeAlertLevel(cat1) || "Advice";
-    if (alertLevel === "Advice" && /under control|contained/i.test(status)) {
+    // Require an explicit Australian Warning System tier (prevents unwarned 000 dispatches turning into "Advice")
+    const alertLevel =
+      normalizeAlertLevel(cat1) ||
+      normalizeAlertLevel(p.warningLevel) ||
+      (feedType === "warning" ? normalizeAlertLevel(p.webHeadline) : null);
+    if (!alertLevel) continue;
+
+    const linkedKeys = [
+      p.sourceId,
+      p.incidentNo,
+      ...(Array.isArray(p.incidentList) ? p.incidentList.map((x) => x?.id || x) : []),
+    ]
+      .filter(Boolean)
+      .map(String);
+    const linkedIncident = linkedKeys.map((k) => incidentById.get(k)).find(Boolean);
+    const incProps = linkedIncident?.properties || {};
+
+    const chosenRawStatus =
+      /^(minor|moderate|severe|extreme|unknown|actual)$/i.test(rawStatus) && incProps.status
+        ? incProps.status
+        : rawStatus;
+    const status = normalizeStatus(chosenRawStatus);
+
+    if (
+      HIDE_CONTROLLED_ADVICE_ALL_STATES &&
+      alertLevel === "Advice" &&
+      (status === "Under control" || status === "Contained")
+    ) {
       continue;
     }
 
     const meta = ALERT_META[alertLevel];
-    const isWarning = feedType === "warning";
+    const isWarning = feedType === "warning" || !feedType;
 
-    const rawLoc = p.location || p.name || "Unnamed Incident";
+    const rawLoc = p.location || incProps.location || p.name || "Unnamed Incident";
     const cleanTitle = toTitleCase(
       String(rawLoc).replace(/^(Fire|Bushfire|Grassfire)\s*-\s*/i, "")
     );
 
     const tz = "Australia/Melbourne";
-    const parsedDate = parseAusDate(p.updated || p.created, tz);
+    const parsedDate = parseAusDate(p.updated || p.created || incProps.updated, tz);
     const updatedText = formatAusTime(parsedDate, tz, "Unavailable");
 
-    const rawId = p.capId || p.incidentNo || f.id || p.id || `${cleanTitle}-${i}`;
+    const rawId = p.capId || p.id || f.id || p.incidentNo || `${cleanTitle}-${i}`;
     const cleanId = String(rawId).split(":").pop();
     const agencyUrl =
       typeof p.url === "string" && /^https?:\/\//i.test(p.url)
         ? p.url
         : "https://emergency.vic.gov.au/respond/";
+
+    const specificType =
+      !cat2 || /^fire$/i.test(cat2) ? incProps.category2 || cat2 || "Fire" : cat2;
 
     const baseProps = {
       id: `vic-${cleanId}`,
@@ -391,10 +464,10 @@ async function fetchVic() {
       alertLevel,
       alertRank: meta.rank,
       color: meta.color,
-      fireType: decodeHtmlEntities(cat2 || "Fire"),
+      fireType: normalizeFireType(specificType),
       status,
-      sizeText: decodeHtmlEntities(p.sizeFmt || "Not reported"),
-      council: toTitleCase(p.municipality || "Victoria"),
+      sizeText: decodeHtmlEntities(p.sizeFmt || incProps.sizeFmt || "Not reported"),
+      council: toTitleCase(p.municipality || incProps.municipality || "Victoria"),
       areaKind: isWarning ? "warning" : "fireground",
       updatedIso: parsedDate ? parsedDate.toISOString() : null,
       updatedText,
@@ -436,6 +509,19 @@ async function fetchTas() {
   }
 
   const alertBlocks = getAllXmlBlocks(xml, "alert");
+  const cancelledIds = new Set();
+
+  for (const alertXml of alertBlocks) {
+    const headerXml = alertXml.split(/<(?:[\w-]+:)?info\b/i)[0] || "";
+    if (getXmlTag(headerXml, "msgType").toLowerCase() === "cancel") {
+      const refs = getXmlTag(headerXml, "references");
+      for (const token of refs.split(/\s+/)) {
+        const parts = token.split(",");
+        if (parts[1]) cancelledIds.add(parts[1]);
+      }
+    }
+  }
+
   const out = [];
   const tz = "Australia/Hobart";
 
@@ -449,15 +535,16 @@ async function fetchTas() {
     if (/^(cancel|error)$/i.test(msgType)) continue;
 
     const identifier = getXmlTag(headerXml, "identifier") || `tas-${i}`;
-    const sentStr = getXmlTag(headerXml, "sent");
+    if (cancelledIds.has(identifier)) continue;
 
+    const sentStr = getXmlTag(headerXml, "sent");
     const infoBlocks = getAllXmlBlocks(alertXml, "info");
     if (!infoBlocks.length) continue;
     const infoXml =
       infoBlocks.find((b) => /^en/i.test(getXmlTag(b, "language"))) || infoBlocks[0];
 
     const expiresDate = parseAusDate(getXmlTag(infoXml, "expires"), tz);
-    if (expiresDate && expiresDate.getTime() < Date.now() - 6 * 3600 * 1000) continue;
+    if (expiresDate && expiresDate.getTime() < Date.now()) continue;
 
     const params = {};
     for (const pBlock of getAllXmlBlocks(infoXml, "parameter")) {
@@ -474,18 +561,20 @@ async function fetchTas() {
       /fire/i.test(event) ||
       /fire/i.test(params.IncidentType || "");
     if (!isFire) continue;
-    if (/total fire ban|fire danger rating/i.test(`${event} ${params.IncidentType || ""}`)) continue;
+    if (/total fire ban|fire danger rating|planned burn|fuel reduction/i.test(`${event} ${params.IncidentType || ""}`)) {
+      continue;
+    }
 
     const headline = getXmlTag(infoXml, "headline");
     const alertLevel =
       normalizeAlertLevel(params.AlertLevel) || normalizeAlertLevel(headline);
     if (!alertLevel) continue;
 
-    const status = params.Status || "Active";
+    const status = normalizeStatus(params.Status || "Active warning");
     if (
       HIDE_CONTROLLED_ADVICE_ALL_STATES &&
       alertLevel === "Advice" &&
-      /^(under control|contained|safe|complete)$/i.test(status)
+      (status === "Under control" || status === "Contained")
     ) {
       continue;
     }
@@ -551,7 +640,7 @@ async function fetchTas() {
       alertLevel,
       alertRank: meta.rank,
       color: meta.color,
-      fireType: params.IncidentType || event || "Bushfire",
+      fireType: normalizeFireType(params.IncidentType || event || "Bushfire"),
       status,
       sizeText: formatHectares(params.Fireground),
       council: councilDisplay,
