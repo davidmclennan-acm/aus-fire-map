@@ -4,7 +4,7 @@ on:
   push:
     branches: ["main"]
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "3,13,23,33,43,53 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -14,12 +14,12 @@ permissions:
 
 concurrency:
   group: "pages"
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 9
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -36,6 +36,34 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Cache MapLibre assets
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: maplibre-gl-6.23.1
+
+      - name: Prepare self-hosted MapLibre files
+        env:
+          PAGES_BASE_URL: "${{ steps.pages.outputs.base_url }}"
+        run: |
+          mkdir -p vendor
+          if [ ! -s "vendor/maplibre-gl.mjs" ] || [ ! -s "vendor/maplibre-gl-worker.mjs" ] || [ ! -s "vendor/maplibre-gl.css" ]; then
+            if TGZ=$(npm pack maplibre-gl@6.23.1 --silent) && [ -f "$TGZ" ]; then
+              tar -xzf "$TGZ"
+              cp package/dist/*.css package/dist/*.mjs vendor/
+              rm -rf package "$TGZ"
+            else
+              for f in maplibre-gl.css maplibre-gl.mjs maplibre-gl-worker.mjs; do
+                (curl -fsSL "${PAGES_BASE_URL}/vendor/$f" -o "vendor/$f.tmp" \
+                  || curl -fsSL "https://unpkg.com/maplibre-gl@6.23.1/dist/$f" -o "vendor/$f.tmp") \
+                && mv "vendor/$f.tmp" "vendor/$f"
+              done
+            fi
+          fi
+          test -s "vendor/maplibre-gl.mjs"
+          test -s "vendor/maplibre-gl-worker.mjs"
+          test -s "vendor/maplibre-gl.css"
+
       - name: Fetch and normalise feeds (NSW, ACT, VIC, TAS)
         env:
           PREVIOUS_GEOJSON_URL: "${{ steps.pages.outputs.base_url }}/data/fires.geojson"
@@ -43,9 +71,10 @@ jobs:
 
       - name: Package map and data for GitHub Pages
         run: |
-          mkdir -p _site/data
+          mkdir -p _site/data _site/vendor
           cp index.html _site/index.html
           cp data/fires.geojson _site/data/fires.geojson
+          cp vendor/* _site/vendor/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
