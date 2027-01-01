@@ -7,35 +7,98 @@
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body, #map { width: 100%; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    html, body, #map {
+      width: 100%; height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
 
+    /* Top-left status bar (clears top-right +/- controls) */
     .status-bar {
-      position: absolute; top: 10px; left: 10px; z-index: 10;
+      position: absolute; top: 10px; left: 10px; z-index: 15;
       display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-      max-width: calc(100% - 60px);
+      max-width: calc(100% - 56px);
     }
     .pill {
-      background: rgba(255, 255, 255, 0.94); color: #222;
-      padding: 6px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+      background: rgba(255, 255, 255, 0.95); color: #1f2937;
+      padding: 5px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
-      display: inline-flex; align-items: center; gap: 6px;
+      display: inline-flex; align-items: center; gap: 5px;
     }
     .pill.stale { background: #fff3cd; color: #7c4a03; border: 1px solid #f0c36d; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
 
+    /* Bottom-left legend (collapsible on small screens, clear of bottom-right logo & info button) */
     .legend {
-      position: absolute; bottom: 32px; left: 10px; z-index: 10;
-      background: rgba(255, 255, 255, 0.94); padding: 10px 12px; border-radius: 6px;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); font-size: 12px; color: #222;
+      position: absolute; bottom: 10px; left: 10px; z-index: 15;
+      background: rgba(255, 255, 255, 0.95); padding: 8px 11px; border-radius: 6px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); font-size: 11.5px; color: #1f2937;
+      max-width: 195px;
     }
-    .legend-title { font-weight: 700; margin-bottom: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; color: #555; }
-    .legend-row { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+    .legend-toggle {
+      all: unset; cursor: pointer; width: 100%;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-weight: 700; font-size: 10.5px; text-transform: uppercase;
+      letter-spacing: 0.4px; color: #4b5563;
+    }
+    .legend-body { margin-top: 6px; }
+    .legend.collapsed .legend-body { display: none; }
+    .legend-row { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; line-height: 1.25; }
     .legend-row:last-child { margin-bottom: 0; }
-    .swatch { width: 14px; height: 10px; border-radius: 2px; border: 1.5px solid #333; display: inline-block; }
-    .swatch.dashed { border-style: dashed; background: rgba(230, 126, 34, 0.16); border-color: #e67e22; }
-    .legend-divider { border-top: 1px solid #e2e2e2; margin: 6px 0; }
+    .swatch {
+      width: 14px; height: 10px; border-radius: 2px; border: 1.5px solid #333;
+      display: inline-block; flex-shrink: 0;
+    }
+    .swatch.solid-neutral { background: rgba(75, 85, 99, 0.38); border-color: #374151; }
+    .swatch.dashed-neutral { border-style: dashed; background: rgba(75, 85, 99, 0.14); border-color: #374151; }
+    .legend-divider { border-top: 1px solid #e5e7eb; margin: 6px 0; }
 
-    .maplibregl-popup-content { padding: 12px 14px; border-radius: 8px; max-width: 265px; }
+    /* Bottom-right ACM logo + info button */
+    .bottom-right-bar {
+      position: absolute; bottom: 10px; right: 10px; z-index: 20;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .brand-badge {
+      background: rgba(255, 255, 255, 0.95);
+      padding: 5px 8px; border-radius: 6px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+      display: flex; align-items: center;
+    }
+    .brand-logo { height: 16px; width: auto; max-width: 82px; display: block; }
+    .info-btn {
+      width: 28px; height: 28px; border-radius: 50%; border: 0;
+      background: rgba(255, 255, 255, 0.95); color: #111827;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 15px; font-weight: 700; font-style: italic;
+      cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .info-btn:hover { background: #ffffff; }
+
+    /* Floating disclaimer & sources popover (starts hidden) */
+    .info-panel {
+      position: absolute; bottom: 46px; right: 10px; z-index: 25;
+      width: min(310px, calc(100% - 20px));
+      background: #ffffff; color: #1f2937;
+      padding: 12px 14px; border-radius: 8px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+      font-size: 12px; line-height: 1.45;
+      display: none;
+    }
+    .info-panel.open { display: block; }
+    .info-header {
+      display: flex; align-items: center; justify-content: space-between;
+      font-weight: 700; font-size: 12px; color: #111827; margin-bottom: 6px;
+    }
+    .info-close {
+      border: 0; background: none; font-size: 18px; line-height: 1;
+      color: #6b7280; cursor: pointer; padding: 0 2px;
+    }
+    .info-sources { margin-top: 8px; padding-top: 8px; border-top: 1px solid #e5e7eb; color: #4b5563; font-size: 11.5px; }
+    .info-sources a { color: #003366; text-decoration: underline; }
+
+    /* Popups sit above all corner overlays */
+    .maplibregl-popup { z-index: 30; }
+    .maplibregl-popup-content { padding: 12px 14px; border-radius: 8px; max-width: 270px; }
     .popup-badge {
       display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px;
       border-radius: 4px; color: #fff; margin-bottom: 6px; text-transform: uppercase;
@@ -48,42 +111,120 @@
     .popup-grid { font-size: 12px; color: #333; line-height: 1.5; border-top: 1px solid #eee; padding-top: 8px; }
     .popup-grid b { color: #111; }
     .popup-updated { font-size: 11px; color: #777; margin: 8px 0; }
+    .popup-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
     .popup-btn {
       display: inline-block; background: #003366; color: #fff !important;
-      padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: 600;
+      padding: 6px 11px; border-radius: 4px; font-size: 12px; font-weight: 600;
       text-decoration: none;
     }
     .popup-btn:hover { background: #004c99; }
+    .popup-cycle-btn {
+      border: 1px solid #d1d5db; background: #f9fafb; color: #1f2937;
+      padding: 5px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .popup-cycle-btn:hover { background: #f3f4f6; }
   </style>
 </head>
 <body>
   <div id="map"></div>
 
   <div class="status-bar" id="status-bar">
-    <div class="pill" id="freshness-pill">Loading live fire data…</div>
+    <div class="pill">Loading live fire data…</div>
   </div>
 
   <div class="legend" id="legend">
-    <div class="legend-title">Alert Level</div>
-    <div class="legend-row"><span class="swatch" style="background:rgba(217,43,43,0.45);border-color:#d92b2b;"></span> Emergency Warning</div>
-    <div class="legend-row"><span class="swatch" style="background:rgba(230,126,34,0.40);border-color:#e67e22;"></span> Watch and Act</div>
-    <div class="legend-row"><span class="swatch" style="background:rgba(241,196,15,0.40);border-color:#b7950b;"></span> Advice</div>
-    <div class="legend-divider"></div>
-    <div class="legend-row"><span class="swatch" style="background:rgba(100,100,100,0.35);border-color:#555;"></span> Fireground / Burn Area</div>
-    <div class="legend-row"><span class="swatch dashed"></span> Community Warning Zone</div>
+    <button type="button" class="legend-toggle" id="legend-toggle" aria-expanded="true">
+      <span>Alert Level</span>
+      <span id="legend-chevron">▾</span>
+    </button>
+    <div class="legend-body">
+      <div class="legend-row"><span class="swatch" style="background:rgba(217,43,43,0.45);border-color:#d92b2b;"></span> Emergency Warning</div>
+      <div class="legend-row"><span class="swatch" style="background:rgba(230,126,34,0.40);border-color:#e67e22;"></span> Watch and Act</div>
+      <div class="legend-row"><span class="swatch" style="background:rgba(241,196,15,0.40);border-color:#b7950b;"></span> Advice</div>
+      <div class="legend-divider"></div>
+      <div class="legend-row"><span class="swatch solid-neutral"></span> Fireground / Burn Area</div>
+      <div class="legend-row"><span class="swatch dashed-neutral"></span> Community Warning Zone</div>
+    </div>
+  </div>
+
+  <div class="bottom-right-bar">
+    <div class="brand-badge" id="brand-badge">
+      <img
+        id="brand-logo"
+        src="https://acm.media/wp-content/themes/acm/public/images/acm-logo.35162e.svg"
+        alt="ACM"
+        class="brand-logo"
+      />
+    </div>
+    <button
+      type="button"
+      class="info-btn"
+      id="info-btn"
+      aria-label="Map disclaimer and sources"
+      aria-expanded="false"
+      title="Disclaimer & data sources"
+    >i</button>
+  </div>
+
+  <div class="info-panel" id="info-panel" role="dialog" aria-label="Map disclaimer and data sources">
+    <div class="info-header">
+      <span>Disclaimer &amp; Sources</span>
+      <button type="button" class="info-close" id="info-close" aria-label="Close">×</button>
+    </div>
+    <p>
+      Information shown here may be delayed or incomplete. Do not rely on this map in a dangerous situation — check your official state or territory fire service for current warnings and advice.
+    </p>
+    <div class="info-sources">
+      <b>Source:</b>
+      <a href="https://www.rfs.nsw.gov.au/fire-information/fires-near-me" target="_blank" rel="noopener">NSW RFS</a>,
+      <a href="https://esa.act.gov.au" target="_blank" rel="noopener">ACT ESA</a>,
+      <a href="https://emergency.vic.gov.au/respond/" target="_blank" rel="noopener">VicEmergency</a>,
+      <a href="https://alert.tas.gov.au" target="_blank" rel="noopener">TasALERT / TFS</a>
+      (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
+      Basemap: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>,
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.
+    </div>
   </div>
 
   <script type="module">
     import * as maplibregl from "https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs";
 
-    // Bounding boxes [west, south, east, north] — add or tweak masthead regions as needed
+    // UI controls: logo fallback, collapsible legend, and info disclaimer toggle
+    const brandLogo = document.getElementById("brand-logo");
+    brandLogo.addEventListener("error", () => {
+      document.getElementById("brand-badge").style.display = "none";
+    });
+
+    const legendEl = document.getElementById("legend");
+    const legendToggle = document.getElementById("legend-toggle");
+    const legendChevron = document.getElementById("legend-chevron");
+    legendToggle.addEventListener("click", () => {
+      const collapsed = legendEl.classList.toggle("collapsed");
+      legendToggle.setAttribute("aria-expanded", String(!collapsed));
+      legendChevron.textContent = collapsed ? "▸" : "▾";
+    });
+
+    const infoBtn = document.getElementById("info-btn");
+    const infoPanel = document.getElementById("info-panel");
+    const infoClose = document.getElementById("info-close");
+    function setInfoOpen(open) {
+      infoPanel.classList.toggle("open", open);
+      infoBtn.setAttribute("aria-expanded", String(open));
+    }
+    infoBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setInfoOpen(!infoPanel.classList.contains("open"));
+    });
+    infoClose.addEventListener("click", () => setInfoOpen(false));
+
+    // Regional bounding boxes [west, south, east, north]
     const REGION_PRESETS = {
       all:          [140.8, -43.8, 153.8, -28.0],
       mainland:     [140.8, -39.2, 153.8, -28.0],
       nsw:          [140.9, -37.6, 153.7, -28.1],
       vic:          [140.9, -39.2, 150.1, -33.9],
       act:          [148.7, -35.95, 149.45, -35.1],
-      tas:          [143.8, -43.75, 148.6, -39.5], // Includes King & Flinders Islands
+      tas:          [143.8, -43.75, 148.6, -39.5],
       canberra:     [148.5, -36.0, 149.7, -34.9],
       hunter:       [150.2, -33.4, 152.3, -31.8],
       illawarra:    [150.2, -35.1, 151.2, -34.1],
@@ -108,7 +249,6 @@
       ? params.get("alerts").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean)
       : null;
 
-    // Auto-focus on a single filtered state if ?region= isn't explicitly passed
     const explicitRegion = params.get("region")?.toLowerCase();
     const inferredRegion =
       !explicitRegion && stateFilter?.length === 1
@@ -119,7 +259,7 @@
 
     const dataParam = params.get("data") || "./data/fires.geojson";
     if (params.get("legend") === "none") {
-      document.getElementById("legend").style.display = "none";
+      legendEl.style.display = "none";
     }
 
     const lat = parseFloat(params.get("lat"));
@@ -132,6 +272,10 @@
       style: "https://tiles.openfreemap.org/styles/positron",
       cooperativeGestures: params.get("scroll") !== "1",
       attributionControl: false,
+      dragRotate: false,
+      pitchWithRotate: false,
+      touchPitch: false,
+      maxPitch: 0,
     };
 
     if (hasCoords) {
@@ -143,22 +287,10 @@
     }
 
     const map = new maplibregl.Map(mapOptions);
+    map.touchZoomRotate?.disableRotation?.();
+    map.keyboard?.disableRotation?.();
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 
-    map.addControl(new maplibregl.NavigationControl(), "top-right");
-    map.addControl(
-      new maplibregl.AttributionControl({
-        compact: true,
-        customAttribution:
-          '© <a href="https://www.rfs.nsw.gov.au" target="_blank" rel="noopener">NSW RFS</a> | ' +
-          '© <a href="https://emergency.vic.gov.au" target="_blank" rel="noopener">EMV</a> | ' +
-          'Tasmania data: <a href="https://www.fire.tas.gov.au" target="_blank" rel="noopener">TFS</a> / ' +
-          '<a href="https://alert.tas.gov.au" target="_blank" rel="noopener">TasALERT</a> (CC BY 4.0) — ' +
-          'general indication only, not necessarily real-time; during outages check ' +
-          '<a href="http://www.abc.net.au/radio" target="_blank" rel="noopener">ABC Local Radio</a>',
-      })
-    );
-
-    // Handle responsive CMS iframe resizing cleanly
     const resizeObserver = new ResizeObserver(() => map.resize());
     resizeObserver.observe(document.getElementById("map"));
 
@@ -170,7 +302,7 @@
         .replace(/"/g, "&quot;");
     }
 
-    function buildPopupHtml(p) {
+    function buildPopupHtml(p, index = 0, total = 1) {
       const badgeClass =
         p.alertLevel === "Emergency Warning"
           ? "emergency"
@@ -184,6 +316,11 @@
           : "Mapped Fireground"
         : "Point Location Only";
 
+      const cycleHtml =
+        total > 1
+          ? `<button type="button" class="popup-cycle-btn">Alert ${index + 1} of ${total} · Next ›</button>`
+          : "";
+
       return `
         <div>
           <span class="popup-badge ${badgeClass}">${escapeHtml(p.alertLevel)}</span>
@@ -196,9 +333,12 @@
             <div><b>Map geometry:</b> ${areaLabel}</div>
           </div>
           <div class="popup-updated">Agency update: ${escapeHtml(p.updatedText)}</div>
-          <a class="popup-btn" href="${escapeHtml(p.agencyUrl)}" target="_blank" rel="noopener">
-            Open ${escapeHtml(p.agencyName)} ↗
-          </a>
+          <div class="popup-actions">
+            <a class="popup-btn" href="${escapeHtml(p.agencyUrl)}" target="_blank" rel="noopener">
+              Open ${escapeHtml(p.agencyName)} ↗
+            </a>
+            ${cycleHtml}
+          </div>
         </div>
       `;
     }
@@ -245,7 +385,7 @@
       let timeLabel = "Update time unavailable";
       if (minsAgo !== null) {
         if (minsAgo > 30) {
-          timeLabel = `⚠ Feed delayed (${minsAgo}m ago) — check official agency sites`;
+          timeLabel = `⚠ Feed delayed (${minsAgo}m ago) — check state fire service`;
         } else if (degradedSources.length > 0) {
           timeLabel = `⚠ ${degradedSources.join(", ")} feed delayed — showing cached data`;
         } else {
@@ -285,7 +425,32 @@
 
       map.addSource("fires", { type: "geojson", data: filtered });
 
-      // 1. Fireground / Burn Area polygons
+      // 1. Community Warning Zone polygons (rendered beneath firegrounds so burnt perimeters stay crisp)
+      map.addLayer({
+        id: "warning-fill",
+        type: "fill",
+        source: "fires",
+        filter: ["all", ["==", ["get", "featureRole"], "area"], ["==", ["get", "areaKind"], "warning"]],
+        layout: { "fill-sort-key": ["get", "alertRank"] },
+        paint: {
+          "fill-color": ["get", "color"],
+          "fill-opacity": 0.18,
+        },
+      });
+      map.addLayer({
+        id: "warning-outline",
+        type: "line",
+        source: "fires",
+        filter: ["all", ["==", ["get", "featureRole"], "area"], ["==", ["get", "areaKind"], "warning"]],
+        layout: { "line-sort-key": ["get", "alertRank"] },
+        paint: {
+          "line-color": ["get", "color"],
+          "line-width": 2.2,
+          "line-dasharray": [3, 2],
+        },
+      });
+
+      // 2. Fireground / Burn Area polygons
       map.addLayer({
         id: "fireground-fill",
         type: "fill",
@@ -302,42 +467,22 @@
         type: "line",
         source: "fires",
         filter: ["all", ["==", ["get", "featureRole"], "area"], ["!=", ["get", "areaKind"], "warning"]],
+        layout: { "line-sort-key": ["get", "alertRank"] },
         paint: {
           "line-color": ["get", "color"],
           "line-width": 2,
         },
       });
 
-      // 2. Community Warning Zone polygons (dashed border + lighter fill)
-      map.addLayer({
-        id: "warning-fill",
-        type: "fill",
-        source: "fires",
-        filter: ["all", ["==", ["get", "featureRole"], "area"], ["==", ["get", "areaKind"], "warning"]],
-        layout: { "fill-sort-key": ["get", "alertRank"] },
-        paint: {
-          "fill-color": ["get", "color"],
-          "fill-opacity": 0.17,
-        },
-      });
-      map.addLayer({
-        id: "warning-outline",
-        type: "line",
-        source: "fires",
-        filter: ["all", ["==", ["get", "featureRole"], "area"], ["==", ["get", "areaKind"], "warning"]],
-        paint: {
-          "line-color": ["get", "color"],
-          "line-width": 2.5,
-          "line-dasharray": [3, 2],
-        },
-      });
-
-      // 3. Point markers (fade both fill and stroke above zoom 10.5 when a polygon exists)
+      // 3. Point markers — top-level ["interpolate", ["linear"], ["zoom"], ...] required by MapLibre v6
       const pointOpacityExpr = [
-        "case",
-        ["==", ["get", "hasPolygon"], true],
-        ["interpolate", ["linear"], ["zoom"], 8.5, 0.92, 10.5, 0],
-        0.95,
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        8.5,
+        ["case", ["==", ["get", "hasPolygon"], true], 0.92, 0.95],
+        10.5,
+        ["case", ["==", ["get", "hasPolygon"], true], 0, 0.95],
       ];
 
       map.addLayer({
@@ -360,16 +505,29 @@
         },
       });
 
-      const clickableLayers = ["fire-points", "fireground-fill", "warning-fill"];
+      const clickableLayers = [
+        "fire-points",
+        "fireground-fill",
+        "fireground-outline",
+        "warning-fill",
+        "warning-outline",
+      ];
+
       for (const layerId of clickableLayers) {
         map.on("mouseenter", layerId, () => { map.getCanvas().style.cursor = "pointer"; });
         map.on("mouseleave", layerId, () => { map.getCanvas().style.cursor = ""; });
       }
 
       map.on("click", (e) => {
+        setInfoOpen(false);
         const zoomNow = map.getZoom();
+        const hitBox = [
+          [e.point.x - 4, e.point.y - 4],
+          [e.point.x + 4, e.point.y + 4],
+        ];
+
         const hits = map
-          .queryRenderedFeatures(e.point, { layers: clickableLayers })
+          .queryRenderedFeatures(hitBox, { layers: clickableLayers })
           .filter((f) => {
             const hasPoly = f.properties.hasPolygon === true || f.properties.hasPolygon === "true";
             if (f.layer.id === "fire-points" && hasPoly && zoomNow >= 10.5) return false;
@@ -386,18 +544,41 @@
           return aWarn - bWarn;
         });
 
-        new maplibregl.Popup({ maxWidth: "275px" })
+        // Deduplicate so an incident's point + polygon pair only shows once
+        const uniqueAlerts = [];
+        const seenIds = new Set();
+        for (const h of hits) {
+          const id = h.properties.id;
+          if (!seenIds.has(id)) {
+            seenIds.add(id);
+            uniqueAlerts.push(h.properties);
+          }
+        }
+
+        let currentIdx = 0;
+        const popup = new maplibregl.Popup({ maxWidth: "275px", offset: 8 })
           .setLngLat(e.lngLat)
-          .setHTML(buildPopupHtml(hits[0].properties))
           .addTo(map);
+
+        function renderCurrent() {
+          popup.setHTML(buildPopupHtml(uniqueAlerts[currentIdx], currentIdx, uniqueAlerts.length));
+          const btn = popup.getElement()?.querySelector(".popup-cycle-btn");
+          if (btn) {
+            btn.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              currentIdx = (currentIdx + 1) % uniqueAlerts.length;
+              renderCurrent();
+            });
+          }
+        }
+        renderCurrent();
       });
     }
 
     map.on("load", () => {
       loadFireData().catch((err) => {
-        const pill = document.getElementById("freshness-pill");
-        pill.className = "pill stale";
-        pill.textContent = "Unable to load live fire feed — check official state sites";
+        document.getElementById("status-bar").innerHTML =
+          '<div class="pill stale">Unable to load live fire feed — check your state fire service</div>';
         console.error(err);
       });
       setInterval(() => loadFireData().catch(console.error), 5 * 60 * 1000);
