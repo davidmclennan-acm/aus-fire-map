@@ -12,7 +12,6 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
 
-    /* Top-left status bar (clears top-right +/- controls) */
     .status-bar {
       position: absolute; top: 10px; left: 10px; z-index: 15;
       display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
@@ -27,7 +26,6 @@
     .pill.stale { background: #fff3cd; color: #7c4a03; border: 1px solid #f0c36d; }
     .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
 
-    /* Bottom-left legend (collapsible on small screens, clear of bottom-right logo & info button) */
     .legend {
       position: absolute; bottom: 10px; left: 10px; z-index: 15;
       background: rgba(255, 255, 255, 0.95); padding: 8px 11px; border-radius: 6px;
@@ -52,7 +50,6 @@
     .swatch.dashed-neutral { border-style: dashed; background: rgba(75, 85, 99, 0.14); border-color: #374151; }
     .legend-divider { border-top: 1px solid #e5e7eb; margin: 6px 0; }
 
-    /* Bottom-right ACM logo + info button */
     .bottom-right-bar {
       position: absolute; bottom: 10px; right: 10px; z-index: 20;
       display: flex; align-items: center; gap: 6px;
@@ -74,7 +71,6 @@
     }
     .info-btn:hover { background: #ffffff; }
 
-    /* Floating disclaimer & sources popover (starts hidden) */
     .info-panel {
       position: absolute; bottom: 46px; right: 10px; z-index: 25;
       width: min(310px, calc(100% - 20px));
@@ -96,9 +92,8 @@
     .info-sources { margin-top: 8px; padding-top: 8px; border-top: 1px solid #e5e7eb; color: #4b5563; font-size: 11.5px; }
     .info-sources a { color: #003366; text-decoration: underline; }
 
-    /* Popups sit above all corner overlays */
     .maplibregl-popup { z-index: 30; }
-    .maplibregl-popup-content { padding: 12px 14px; border-radius: 8px; max-width: 270px; }
+    .maplibregl-popup-content { padding: 12px 14px; border-radius: 8px; max-width: 280px; }
     .popup-badge {
       display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px;
       border-radius: 4px; color: #fff; margin-bottom: 6px; text-transform: uppercase;
@@ -111,18 +106,18 @@
     .popup-grid { font-size: 12px; color: #333; line-height: 1.5; border-top: 1px solid #eee; padding-top: 8px; }
     .popup-grid b { color: #111; }
     .popup-updated { font-size: 11px; color: #777; margin: 8px 0; }
-    .popup-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .popup-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .popup-btn {
       display: inline-block; background: #003366; color: #fff !important;
-      padding: 6px 11px; border-radius: 4px; font-size: 12px; font-weight: 600;
+      padding: 6px 10px; border-radius: 4px; font-size: 11.5px; font-weight: 600;
       text-decoration: none;
     }
     .popup-btn:hover { background: #004c99; }
-    .popup-cycle-btn {
-      border: 1px solid #d1d5db; background: #f9fafb; color: #1f2937;
+    .popup-secondary-btn {
+      border: 1px solid #cbd5e1; background: #f8fafc; color: #1e293b;
       padding: 5px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; cursor: pointer;
     }
-    .popup-cycle-btn:hover { background: #f3f4f6; }
+    .popup-secondary-btn:hover { background: #f1f5f9; }
   </style>
 </head>
 <body>
@@ -138,9 +133,9 @@
       <span id="legend-chevron">▾</span>
     </button>
     <div class="legend-body">
-      <div class="legend-row"><span class="swatch" style="background:rgba(217,43,43,0.45);border-color:#d92b2b;"></span> Emergency Warning</div>
-      <div class="legend-row"><span class="swatch" style="background:rgba(230,126,34,0.40);border-color:#e67e22;"></span> Watch and Act</div>
-      <div class="legend-row"><span class="swatch" style="background:rgba(241,196,15,0.40);border-color:#b7950b;"></span> Advice</div>
+      <div class="legend-row"><span class="swatch" style="background:rgba(217,43,43,0.45);border-color:#991b1b;"></span> Emergency Warning</div>
+      <div class="legend-row"><span class="swatch" style="background:rgba(230,126,34,0.42);border-color:#b45309;"></span> Watch and Act</div>
+      <div class="legend-row"><span class="swatch" style="background:rgba(241,196,15,0.45);border-color:#b78103;"></span> Advice</div>
       <div class="legend-divider"></div>
       <div class="legend-row"><span class="swatch solid-neutral"></span> Fireground / Burn Area</div>
       <div class="legend-row"><span class="swatch dashed-neutral"></span> Community Warning Zone</div>
@@ -189,7 +184,6 @@
   <script type="module">
     import * as maplibregl from "https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs";
 
-    // UI controls: logo fallback, collapsible legend, and info disclaimer toggle
     const brandLogo = document.getElementById("brand-logo");
     brandLogo.addEventListener("error", () => {
       document.getElementById("brand-badge").style.display = "none";
@@ -266,6 +260,7 @@
     const lng = parseFloat(params.get("lng"));
     const zoom = parseFloat(params.get("zoom"));
     const hasCoords = !Number.isNaN(lat) && !Number.isNaN(lng);
+    const hasZoom = !Number.isNaN(zoom);
 
     const mapOptions = {
       container: "map",
@@ -280,7 +275,14 @@
 
     if (hasCoords) {
       mapOptions.center = [lng, lat];
-      mapOptions.zoom = !Number.isNaN(zoom) ? zoom : 9;
+      mapOptions.zoom = hasZoom ? zoom : 9;
+    } else if (hasZoom) {
+      // Allow ?region=canberra&zoom=10.5 or ?state=tas&zoom=7.5 to centre on the preset at a custom zoom
+      mapOptions.center = [
+        (targetBounds[0] + targetBounds[2]) / 2,
+        (targetBounds[1] + targetBounds[3]) / 2,
+      ];
+      mapOptions.zoom = zoom;
     } else {
       mapOptions.bounds = targetBounds;
       mapOptions.fitBoundsOptions = { padding: 28 };
@@ -310,15 +312,19 @@
           ? "watch"
           : "advice";
       const hasPoly = p.hasPolygon === true || p.hasPolygon === "true";
+      const hasBounds = hasPoly && Number.isFinite(Number(p.minLng));
       const areaLabel = hasPoly
         ? p.areaKind === "warning"
           ? "Community Warning Zone"
           : "Mapped Fireground"
         : "Point Location Only";
 
+      const zoomBtnHtml = hasBounds
+        ? `<button type="button" class="popup-secondary-btn popup-zoom-btn">Zoom to area</button>`
+        : "";
       const cycleHtml =
         total > 1
-          ? `<button type="button" class="popup-cycle-btn">Alert ${index + 1} of ${total} · Next ›</button>`
+          ? `<button type="button" class="popup-secondary-btn popup-cycle-btn">Alert ${index + 1} of ${total} · Next ›</button>`
           : "";
 
       return `
@@ -337,6 +343,7 @@
             <a class="popup-btn" href="${escapeHtml(p.agencyUrl)}" target="_blank" rel="noopener">
               Open ${escapeHtml(p.agencyName)} ↗
             </a>
+            ${zoomBtnHtml}
             ${cycleHtml}
           </div>
         </div>
@@ -424,8 +431,9 @@
       }
 
       map.addSource("fires", { type: "geojson", data: filtered });
+      const strokeExpr = ["coalesce", ["get", "strokeColor"], ["get", "color"]];
 
-      // 1. Community Warning Zone polygons (rendered beneath firegrounds so burnt perimeters stay crisp)
+      // 1. Community Warning Zone polygons
       map.addLayer({
         id: "warning-fill",
         type: "fill",
@@ -444,7 +452,7 @@
         filter: ["all", ["==", ["get", "featureRole"], "area"], ["==", ["get", "areaKind"], "warning"]],
         layout: { "line-sort-key": ["get", "alertRank"] },
         paint: {
-          "line-color": ["get", "color"],
+          "line-color": strokeExpr,
           "line-width": 2.2,
           "line-dasharray": [3, 2],
         },
@@ -459,7 +467,7 @@
         layout: { "fill-sort-key": ["get", "alertRank"] },
         paint: {
           "fill-color": ["get", "color"],
-          "fill-opacity": 0.42,
+          "fill-opacity": 0.48,
         },
       });
       map.addLayer({
@@ -469,19 +477,19 @@
         filter: ["all", ["==", ["get", "featureRole"], "area"], ["!=", ["get", "areaKind"], "warning"]],
         layout: { "line-sort-key": ["get", "alertRank"] },
         paint: {
-          "line-color": ["get", "color"],
-          "line-width": 2,
+          "line-color": strokeExpr,
+          "line-width": 2.2,
         },
       });
 
-      // 3. Point markers — top-level ["interpolate", ["linear"], ["zoom"], ...] required by MapLibre v6
+      // 3. Point markers — fade earlier (zoom 7.5 -> 9.5) when a mapped polygon exists underneath
       const pointOpacityExpr = [
         "interpolate",
         ["linear"],
         ["zoom"],
-        8.5,
-        ["case", ["==", ["get", "hasPolygon"], true], 0.92, 0.95],
-        10.5,
+        7.5,
+        ["case", ["==", ["get", "hasPolygon"], true], 0.9, 0.95],
+        9.5,
         ["case", ["==", ["get", "hasPolygon"], true], 0, 0.95],
       ];
 
@@ -495,7 +503,7 @@
           "circle-radius": [
             "interpolate", ["linear"], ["zoom"],
             5, ["case", ["==", ["get", "alertRank"], 3], 7, 5],
-            10, ["case", ["==", ["get", "hasPolygon"], true], 4, 8],
+            9.5, ["case", ["==", ["get", "hasPolygon"], true], 3, 7.5],
           ],
           "circle-color": ["get", "color"],
           "circle-stroke-color": "#ffffff",
@@ -530,7 +538,7 @@
           .queryRenderedFeatures(hitBox, { layers: clickableLayers })
           .filter((f) => {
             const hasPoly = f.properties.hasPolygon === true || f.properties.hasPolygon === "true";
-            if (f.layer.id === "fire-points" && hasPoly && zoomNow >= 10.5) return false;
+            if (f.layer.id === "fire-points" && hasPoly && zoomNow >= 9.5) return false;
             return true;
           });
 
@@ -544,7 +552,6 @@
           return aWarn - bWarn;
         });
 
-        // Deduplicate so an incident's point + polygon pair only shows once
         const uniqueAlerts = [];
         const seenIds = new Set();
         for (const h of hits) {
@@ -556,15 +563,33 @@
         }
 
         let currentIdx = 0;
-        const popup = new maplibregl.Popup({ maxWidth: "275px", offset: 8 })
+        const popup = new maplibregl.Popup({ maxWidth: "285px", offset: 8 })
           .setLngLat(e.lngLat)
           .addTo(map);
 
         function renderCurrent() {
-          popup.setHTML(buildPopupHtml(uniqueAlerts[currentIdx], currentIdx, uniqueAlerts.length));
-          const btn = popup.getElement()?.querySelector(".popup-cycle-btn");
-          if (btn) {
-            btn.addEventListener("click", (ev) => {
+          const currentProps = uniqueAlerts[currentIdx];
+          popup.setHTML(buildPopupHtml(currentProps, currentIdx, uniqueAlerts.length));
+          const el = popup.getElement();
+
+          const zoomBtn = el?.querySelector(".popup-zoom-btn");
+          if (zoomBtn) {
+            zoomBtn.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              map.fitBounds(
+                [
+                  [Number(currentProps.minLng), Number(currentProps.minLat)],
+                  [Number(currentProps.maxLng), Number(currentProps.maxLat)],
+                ],
+                { padding: 64, maxZoom: 13.5 }
+              );
+              popup.remove();
+            });
+          }
+
+          const cycleBtn = el?.querySelector(".popup-cycle-btn");
+          if (cycleBtn) {
+            cycleBtn.addEventListener("click", (ev) => {
               ev.stopPropagation();
               currentIdx = (currentIdx + 1) % uniqueAlerts.length;
               renderCurrent();
