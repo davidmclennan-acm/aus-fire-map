@@ -4,9 +4,12 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Active Fire Map — NSW, ACT, Victoria & Tasmania</title>
-  <link rel="preconnect" href="https://unpkg.com" crossorigin />
   <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css" />
+  <link
+    rel="stylesheet"
+    href="./vendor/maplibre-gl.css"
+    onerror="this.onerror=null;this.href='https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css';"
+  />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body, #map {
@@ -96,10 +99,6 @@
     .state-acc-btn:hover { background: #f8fafc; }
     .state-acc-btn:disabled { cursor: default; opacity: 0.62; background: #fafafa; }
     .state-acc-name { font-size: 12.5px; font-weight: 700; color: #111827; }
-    .state-acc-focus-tag {
-      font-size: 10px; font-weight: 600; color: #003366; background: #e0ecff;
-      padding: 1px 5px; border-radius: 4px; margin-left: 5px; vertical-align: middle;
-    }
     .state-acc-right { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
     .mini-tier {
       font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
@@ -313,7 +312,15 @@
   </div>
 
   <script type="module">
-    import * as maplibregl from "https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs";
+    let maplibregl;
+    try {
+      maplibregl = await import("./vendor/maplibre-gl.mjs");
+      maplibregl.setWorkerUrl?.(
+        new URL("./vendor/maplibre-gl-worker.mjs", window.location.href).toString()
+      );
+    } catch {
+      maplibregl = await import("https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs");
+    }
 
     const ALL_COVERED_STATES = ["NSW", "ACT", "VIC", "TAS"];
     const STATE_NAMES = {
@@ -375,7 +382,6 @@
       if (lng > 150.0) return ["NSW"];
       const borderLat = getNswVicBorderLat(lng);
       const diff = lat - borderLat;
-      // Within ~15 km of the Murray / VIC-NSW border, show both states individually
       if (Math.abs(diff) <= 0.14) {
         return diff < 0 ? ["VIC", "NSW"] : ["NSW", "VIC"];
       }
@@ -452,7 +458,6 @@
       [170.0, -24.0],
     ];
 
-    // Basic UI toggles
     const brandLogo = document.getElementById("brand-logo");
     brandLogo.addEventListener("error", () => {
       document.getElementById("brand-badge").style.display = "none";
@@ -484,7 +489,6 @@
     });
     infoClose.addEventListener("click", () => setInfoOpen(false));
 
-    // URL Parameter parsing
     const params = new URLSearchParams(window.location.search);
     const stateFilter = params.get("state")
       ? params.get("state").toUpperCase().split(",").map((s) => s.trim()).filter(Boolean)
@@ -505,7 +509,6 @@
     const resolvedKey = explicitPresetKey && REGION_VIEWS[explicitPresetKey] ? explicitPresetKey : fallbackKey;
     const targetView = REGION_VIEWS[resolvedKey] || REGION_VIEWS.all;
 
-    // Determine summary states & overview mode from ?state=, ?region=, or ?lat=&lng=
     let summaryStates = ALL_COVERED_STATES;
     let isOverviewMode = true;
     if (stateFilter?.length) {
@@ -588,7 +591,6 @@
         .replace(/"/g, "&quot;");
     }
 
-    // Distance & operational urgency helpers
     function haversineKm(lat1, lng1, lat2, lng2) {
       const toRad = Math.PI / 180;
       const dLat = (lat2 - lat1) * toRad;
@@ -614,7 +616,6 @@
       return 1;
     }
 
-    // Exact 2D polygon-vs-viewport intersection so edge-clipping cross-border polygons are counted in view
     function segmentIntersectsBox(x0, y0, x1, y1, west, south, east, north) {
       const dx = x1 - x0;
       const dy = y1 - y0;
@@ -854,7 +855,6 @@
 
       const focusSet = new Set(isOverviewMode ? [] : summaryStates);
       const pinned = activeJurisdictions.filter((s) => focusSet.has(s));
-      // Keep summaryStates order for pinned focus states
       pinned.sort((a, b) => summaryStates.indexOf(a) - summaryStates.indexOf(b));
 
       const rest = activeJurisdictions.filter((s) => !focusSet.has(s));
@@ -951,7 +951,6 @@
         center
       );
 
-      // On initial drawer open, auto-expand first active focus state when 0 alerts are currently in view
       if (!userToggledAccordion) {
         expandedStates.clear();
         if (inViewEntries.length === 0) {
@@ -998,7 +997,6 @@
 
       html += `<div class="fire-list-section">All alerts by state</div>`;
 
-      const focusSet = new Set(isOverviewMode ? [] : summaryStates);
       const SEVERITY_TIERS = [
         { level: "Emergency Warning", cls: "emergency" },
         { level: "Watch and Act", cls: "watch" },
@@ -1017,7 +1015,6 @@
         }
 
         const isExpanded = stateEntries.length > 0 && expandedStates.has(st);
-        const focusTag = focusSet.has(st) ? `<span class="state-acc-focus-tag">Focus</span>` : "";
 
         let badgesHtml = "";
         if (stateEntries.length === 0) {
@@ -1049,7 +1046,7 @@
         html += `
           <div class="state-acc ${isExpanded ? "expanded" : ""}" data-state="${escapeHtml(st)}">
             <button type="button" class="state-acc-btn" data-state-btn="${escapeHtml(st)}" ${stateEntries.length === 0 ? "disabled" : ""} aria-expanded="${isExpanded}">
-              <span><span class="state-acc-name">${escapeHtml(STATE_NAMES[st] || st)}</span>${focusTag}</span>
+              <span class="state-acc-name">${escapeHtml(STATE_NAMES[st] || st)}</span>
               <span class="state-acc-right">
                 ${badgesHtml}
                 <span class="state-acc-chevron">${stateEntries.length === 0 ? "" : isExpanded ? "▾" : "▸"}</span>
@@ -1190,7 +1187,6 @@
       let html = `<div class="pill ${isStale ? "stale" : ""}">${timeLabel}</div>`;
 
       if (inViewTotal === 0) {
-        // Format e.g. "0 in view · 2 in VIC, 4 in NSW"
         let stateParts = [];
         if (!isOverviewMode) {
           stateParts = summaryStates.map((st) => `${outByState[st] || 0} in ${st}`);
@@ -1288,7 +1284,6 @@
       map.addSource("fires", { type: "geojson", data: filtered });
       const strokeExpr = ["coalesce", ["get", "strokeColor"], ["get", "color"]];
 
-      // 1. Community Warning Zone polygons
       map.addLayer({
         id: "warning-fill",
         type: "fill",
@@ -1313,7 +1308,6 @@
         },
       });
 
-      // 2. Fireground / Burn Area polygons
       map.addLayer({
         id: "fireground-fill",
         type: "fill",
@@ -1337,7 +1331,6 @@
         },
       });
 
-      // 3. Point markers
       const pointOpacityExpr = [
         "interpolate",
         ["linear"],
