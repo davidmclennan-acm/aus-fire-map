@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Active Fire Map — NSW, ACT, Victoria & Tasmania</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #map { width: 100%; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+
+    .status-bar {
+      position: absolute; top: 10px; left: 10px; z-index: 10;
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+      max-width: calc(100% - 60px);
+    }
+    .pill {
+      background: rgba(255, 255, 255, 0.94); color: #222;
+      padding: 6px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .pill.stale { background: #fff3cd; color: #7c4a03; border: 1px solid #f0c36d; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    .legend {
+      position: absolute; bottom: 32px; left: 10px; z-index: 10;
+      background: rgba(255, 255, 255, 0.94); padding: 10px 12px; border-radius: 6px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); font-size: 12px; color: #222;
+    }
+    .legend-title { font-weight: 700; margin-bottom: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; color: #555; }
+    .legend-row { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+    .legend-row:last-child { margin-bottom: 0; }
+    .swatch { width: 14px; height: 10px; border-radius: 2px; border: 1.5px solid #333; display: inline-block; }
+    .swatch.dashed { border-style: dashed; background: rgba(230, 126, 34, 0.16); border-color: #e67e22; }
+    .legend-divider { border-top: 1px solid #e2e2e2; margin: 6px 0; }
+
+    .maplibregl-popup-content { padding: 12px 14px; border-radius: 8px; max-width: 265px; }
+    .popup-badge {
+      display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px;
+      border-radius: 4px; color: #fff; margin-bottom: 6px; text-transform: uppercase;
+    }
+    .popup-badge.advice { background: #b88e00; color: #fff; }
+    .popup-badge.watch { background: #e67e22; }
+    .popup-badge.emergency { background: #d92b2b; }
+    .popup-title { font-size: 15px; font-weight: 700; color: #111; margin-bottom: 2px; line-height: 1.25; }
+    .popup-sub { font-size: 12px; color: #666; font-weight: 600; margin-bottom: 8px; }
+    .popup-grid { font-size: 12px; color: #333; line-height: 1.5; border-top: 1px solid #eee; padding-top: 8px; }
+    .popup-grid b { color: #111; }
+    .popup-updated { font-size: 11px; color: #777; margin: 8px 0; }
+    .popup-btn {
+      display: inline-block; background: #003366; color: #fff !important;
+      padding: 6px 12px; border-radius: 4px; font-size: 12px; font-weight: 600;
+      text-decoration: none;
+    }
+    .popup-btn:hover { background: #004c99; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="status-bar" id="status-bar">
+    <div class="pill" id="freshness-pill">Loading live fire data…</div>
+  </div>
+
+  <div class="legend" id="legend">
+    <div class="legend-title">Alert Level</div>
+    <div class="legend-row"><span class="swatch" style="background:rgba(217,43,43,0.45);border-color:#d92b2b;"></span> Emergency Warning</div>
+    <div class="legend-row"><span class="swatch" style="background:rgba(230,126,34,0.40);border-color:#e67e22;"></span> Watch and Act</div>
+    <div class="legend-row"><span class="swatch" style="background:rgba(241,196,15,0.40);border-color:#b7950b;"></span> Advice</div>
+    <div class="legend-divider"></div>
+    <div class="legend-row"><span class="swatch" style="background:rgba(100,100,100,0.35);border-color:#555;"></span> Fireground / Burn Area</div>
+    <div class="legend-row"><span class="swatch dashed"></span> Community Warning Zone</div>
+  </div>
+
+  <script type="module">
+    import * as maplibregl from "https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs";
+
+    // Bounding boxes [west, south, east, north] — add or tweak masthead regions as needed
+    const REGION_PRESETS = {
+      all:          [140.8, -43.8, 153.8, -28.0],
+      mainland:     [140.8, -39.2, 153.8, -28.0],
+      nsw:          [140.9, -37.6, 153.7, -28.1],
+      vic:          [140.9, -39.2, 150.1, -33.9],
+      act:          [148.7, -35.95, 149.45, -35.1],
+      tas:          [143.8, -43.75, 148.6, -39.5], // Includes King & Flinders Islands
+      canberra:     [148.5, -36.0, 149.7, -34.9],
+      hunter:       [150.2, -33.4, 152.3, -31.8],
+      illawarra:    [150.2, -35.1, 151.2, -34.1],
+      centralwest:  [148.2, -33.8, 150.4, -31.8],
+      newengland:   [149.8, -31.6, 152.3, -29.0],
+      riverina:     [145.2, -36.2, 148.5, -33.8],
+      southcoast:   [149.5, -37.5, 150.9, -34.8],
+      gippsland:    [145.8, -38.9, 150.0, -36.8],
+      ballarat:     [143.1, -38.1, 144.4, -37.1],
+      bendigo:      [143.7, -37.2, 144.9, -36.3],
+      wimmera:      [140.9, -37.4, 143.4, -35.6],
+      hobart:       [146.4, -43.35, 148.1, -42.3],
+      launceston:   [146.3, -41.9, 148.4, -40.8],
+      northwesttas: [144.4, -41.8, 146.7, -40.6],
+    };
+
+    const params = new URLSearchParams(window.location.search);
+    const stateFilter = params.get("state")
+      ? params.get("state").toUpperCase().split(",").map((s) => s.trim()).filter(Boolean)
+      : null;
+    const alertFilter = params.get("alerts")
+      ? params.get("alerts").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean)
+      : null;
+
+    // Auto-focus on a single filtered state if ?region= isn't explicitly passed
+    const explicitRegion = params.get("region")?.toLowerCase();
+    const inferredRegion =
+      !explicitRegion && stateFilter?.length === 1
+        ? stateFilter[0].toLowerCase()
+        : "all";
+    const targetBounds =
+      REGION_PRESETS[explicitRegion || inferredRegion] || REGION_PRESETS.all;
+
+    const dataParam = params.get("data") || "./data/fires.geojson";
+    if (params.get("legend") === "none") {
+      document.getElementById("legend").style.display = "none";
+    }
+
+    const lat = parseFloat(params.get("lat"));
+    const lng = parseFloat(params.get("lng"));
+    const zoom = parseFloat(params.get("zoom"));
+    const hasCoords = !Number.isNaN(lat) && !Number.isNaN(lng);
+
+    const mapOptions = {
+      container: "map",
+      style: "https://tiles.openfreemap.org/styles/positron",
+      cooperativeGestures: params.get("scroll") !== "1",
+      attributionControl: false,
+    };
+
+    if (hasCoords) {
+      mapOptions.center = [lng, lat];
+      mapOptions.zoom = !Number.isNaN(zoom) ? zoom : 9;
+    } else {
+      mapOptions.bounds = targetBounds;
+      mapOptions.fitBoundsOptions = { padding: 28 };
+    }
+
+    const map = new maplibregl.Map(mapOptions);
+
+    map.addControl(new maplibregl.NavigationControl(), "top-right");
+    map.addControl(
+      new maplibregl.AttributionControl({
+        compact: true,
+        customAttribution:
+          '© <a href="https://www.rfs.nsw.gov.au" target="_blank" rel="noopener">NSW RFS</a> | ' +
+          '© <a href="https://emergency.vic.gov.au" target="_blank" rel="noopener">EMV</a> | ' +
+          'Tasmania data: <a href="https://www.fire.tas.gov.au" target="_blank" rel="noopener">TFS</a> / ' +
+          '<a href="https://alert.tas.gov.au" target="_blank" rel="noopener">TasALERT</a> (CC BY 4.0) — ' +
+          'general indication only, not necessarily real-time; during outages check ' +
+          '<a href="http://www.abc.net.au/radio" target="_blank" rel="noopener">ABC Local Radio</a>',
+      })
+    );
+
+    // Handle responsive CMS iframe resizing cleanly
+    const resizeObserver = new ResizeObserver(() => map.resize());
+    resizeObserver.observe(document.getElementById("map"));
+
+    function escapeHtml(str = "") {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function buildPopupHtml(p) {
+      const badgeClass =
+        p.alertLevel === "Emergency Warning"
+          ? "emergency"
+          : p.alertLevel === "Watch and Act"
+          ? "watch"
+          : "advice";
+      const hasPoly = p.hasPolygon === true || p.hasPolygon === "true";
+      const areaLabel = hasPoly
+        ? p.areaKind === "warning"
+          ? "Community Warning Zone"
+          : "Mapped Fireground"
+        : "Point Location Only";
+
+      return `
+        <div>
+          <span class="popup-badge ${badgeClass}">${escapeHtml(p.alertLevel)}</span>
+          <div class="popup-title">${escapeHtml(p.title)}</div>
+          <div class="popup-sub">${escapeHtml(p.fireType)} · ${escapeHtml(p.state)}</div>
+          <div class="popup-grid">
+            <div><b>Status:</b> ${escapeHtml(p.status)}</div>
+            <div><b>Size:</b> ${escapeHtml(p.sizeText)}</div>
+            <div><b>Council / Agency:</b> ${escapeHtml(p.council)}</div>
+            <div><b>Map geometry:</b> ${areaLabel}</div>
+          </div>
+          <div class="popup-updated">Agency update: ${escapeHtml(p.updatedText)}</div>
+          <a class="popup-btn" href="${escapeHtml(p.agencyUrl)}" target="_blank" rel="noopener">
+            Open ${escapeHtml(p.agencyName)} ↗
+          </a>
+        </div>
+      `;
+    }
+
+    function matchesFilters(feature) {
+      const p = feature.properties || {};
+      if (stateFilter && !stateFilter.includes(String(p.state).toUpperCase())) return false;
+      if (alertFilter) {
+        const level = String(p.alertLevel || "").toLowerCase();
+        if (!alertFilter.some((f) => level.includes(f))) return false;
+      }
+      return true;
+    }
+
+    function updateStatusBar(metadata, filteredFeatures) {
+      const bar = document.getElementById("status-bar");
+      const genTime = metadata?.generatedAt ? new Date(metadata.generatedAt) : null;
+      const minsAgo = genTime
+        ? Math.max(0, Math.round((Date.now() - genTime.getTime()) / 60000))
+        : null;
+
+      const degradedSources = Object.entries(metadata?.sources || {})
+        .filter(([, s]) => s && s.ok === false)
+        .map(([k]) => (k === "nswAct" ? "NSW/ACT" : k.toUpperCase()));
+
+      const isStale = (minsAgo !== null && minsAgo > 30) || degradedSources.length > 0;
+
+      const incidents = filteredFeatures.filter((f) => f.properties.featureRole === "point");
+      const counts = { emergency: 0, watch: 0, advice: 0 };
+      for (const f of incidents) {
+        if (f.properties.alertLevel === "Emergency Warning") counts.emergency++;
+        else if (f.properties.alertLevel === "Watch and Act") counts.watch++;
+        else counts.advice++;
+      }
+
+      const formattedRefresh = genTime
+        ? new Intl.DateTimeFormat("en-AU", {
+            hour: "numeric",
+            minute: "2-digit",
+            hour12: true,
+          }).format(genTime)
+        : "";
+
+      let timeLabel = "Update time unavailable";
+      if (minsAgo !== null) {
+        if (minsAgo > 30) {
+          timeLabel = `⚠ Feed delayed (${minsAgo}m ago) — check official agency sites`;
+        } else if (degradedSources.length > 0) {
+          timeLabel = `⚠ ${degradedSources.join(", ")} feed delayed — showing cached data`;
+        } else {
+          timeLabel =
+            minsAgo < 1
+              ? `Updated just now (${formattedRefresh})`
+              : `Updated ${minsAgo}m ago (${formattedRefresh})`;
+        }
+      }
+
+      let html = `<div class="pill ${isStale ? "stale" : ""}">${timeLabel}</div>`;
+      if (counts.emergency) html += `<div class="pill"><span class="dot" style="background:#d92b2b"></span>${counts.emergency} Emergency</div>`;
+      if (counts.watch) html += `<div class="pill"><span class="dot" style="background:#e67e22"></span>${counts.watch} Watch &amp; Act</div>`;
+      html += `<div class="pill"><span class="dot" style="background:#f1c40f;border:1px solid #b7950b"></span>${counts.advice} Advice</div>`;
+      bar.innerHTML = html;
+    }
+
+    async function loadFireData() {
+      const fetchUrl = new URL(dataParam, window.location.href);
+      fetchUrl.searchParams.set("t", String(Math.floor(Date.now() / 60000)));
+
+      const res = await fetch(fetchUrl.toString());
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const raw = await res.json();
+
+      const filtered = {
+        type: "FeatureCollection",
+        features: (raw.features || []).filter(matchesFilters),
+      };
+      updateStatusBar(raw.metadata, filtered.features);
+
+      const src = map.getSource("fires");
+      if (src) {
+        src.setData(filtered);
+        return;
+      }
+
+      map.addSource("fires", { type: "geojson", data: filtered });
+
+      // 1. Fireground / Burn Area polygons
+      map.addLayer({
+        id: "fireground-fill",
+        type: "fill",
+        source: "fires",
+        filter: ["all", ["==", ["get", "featureRole"], "area"], ["!=", ["get", "areaKind"], "warning"]],
+        layout: { "fill-sort-key": ["get", "alertRank"] },
+        paint: {
+          "fill-color": ["get", "color"],
+          "fill-opacity": 0.42,
+        },
+      });
+      map.addLayer({
+        id: "fireground-outline",
+        type: "line",
+        source: "fires",
+        filter: ["all", ["==", ["get", "featureRole"], "area"], ["!=", ["get", "areaKind"], "warning"]],
+        paint: {
+          "line-color": ["get", "color"],
+          "line-width": 2,
+        },
+      });
+
+      // 2. Community Warning Zone polygons (dashed border + lighter fill)
+      map.addLayer({
+        id: "warning-fill",
+        type: "fill",
+        source: "fires",
+        filter: ["all", ["==", ["get", "featureRole"], "area"], ["==", ["get", "areaKind"], "warning"]],
+        layout: { "fill-sort-key": ["get", "alertRank"] },
+        paint: {
+          "fill-color": ["get", "color"],
+          "fill-opacity": 0.17,
+        },
+      });
+      map.addLayer({
+        id: "warning-outline",
+        type: "line",
+        source: "fires",
+        filter: ["all", ["==", ["get", "featureRole"], "area"], ["==", ["get", "areaKind"], "warning"]],
+        paint: {
+          "line-color": ["get", "color"],
+          "line-width": 2.5,
+          "line-dasharray": [3, 2],
+        },
+      });
+
+      // 3. Point markers (fade both fill and stroke above zoom 10.5 when a polygon exists)
+      const pointOpacityExpr = [
+        "case",
+        ["==", ["get", "hasPolygon"], true],
+        ["interpolate", ["linear"], ["zoom"], 8.5, 0.92, 10.5, 0],
+        0.95,
+      ];
+
+      map.addLayer({
+        id: "fire-points",
+        type: "circle",
+        source: "fires",
+        filter: ["==", ["get", "featureRole"], "point"],
+        layout: { "circle-sort-key": ["get", "alertRank"] },
+        paint: {
+          "circle-radius": [
+            "interpolate", ["linear"], ["zoom"],
+            5, ["case", ["==", ["get", "alertRank"], 3], 7, 5],
+            10, ["case", ["==", ["get", "hasPolygon"], true], 4, 8],
+          ],
+          "circle-color": ["get", "color"],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 1.5,
+          "circle-opacity": pointOpacityExpr,
+          "circle-stroke-opacity": pointOpacityExpr,
+        },
+      });
+
+      const clickableLayers = ["fire-points", "fireground-fill", "warning-fill"];
+      for (const layerId of clickableLayers) {
+        map.on("mouseenter", layerId, () => { map.getCanvas().style.cursor = "pointer"; });
+        map.on("mouseleave", layerId, () => { map.getCanvas().style.cursor = ""; });
+      }
+
+      map.on("click", (e) => {
+        const zoomNow = map.getZoom();
+        const hits = map
+          .queryRenderedFeatures(e.point, { layers: clickableLayers })
+          .filter((f) => {
+            const hasPoly = f.properties.hasPolygon === true || f.properties.hasPolygon === "true";
+            if (f.layer.id === "fire-points" && hasPoly && zoomNow >= 10.5) return false;
+            return true;
+          });
+
+        if (!hits.length) return;
+
+        hits.sort((a, b) => {
+          const rankDiff = (Number(b.properties.alertRank) || 0) - (Number(a.properties.alertRank) || 0);
+          if (rankDiff !== 0) return rankDiff;
+          const aWarn = a.properties.areaKind === "warning" ? 1 : 0;
+          const bWarn = b.properties.areaKind === "warning" ? 1 : 0;
+          return aWarn - bWarn;
+        });
+
+        new maplibregl.Popup({ maxWidth: "275px" })
+          .setLngLat(e.lngLat)
+          .setHTML(buildPopupHtml(hits[0].properties))
+          .addTo(map);
+      });
+    }
+
+    map.on("load", () => {
+      loadFireData().catch((err) => {
+        const pill = document.getElementById("freshness-pill");
+        pill.className = "pill stale";
+        pill.textContent = "Unable to load live fire feed — check official state sites";
+        console.error(err);
+      });
+      setInterval(() => loadFireData().catch(console.error), 5 * 60 * 1000);
+    });
+  </script>
+</body>
+</html>
